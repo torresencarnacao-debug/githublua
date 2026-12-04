@@ -57,6 +57,27 @@ if string.find(LibraryCode, "Susano%.ResetFrame") then
     LibraryCode = string.gsub(LibraryCode, "if Susano%.ResetFrame then", "if Susano.ResetFrame and not Menu.PreventResetFrame then")
 end
 
+-- La Library utilise Main comme liste par defaut. Les sous-menus declares
+-- dans main.lua doivent passer par le routeur commun, y compris VIP_PUTIN.
+LibraryCode = string.gsub(LibraryCode,
+    "local fullList = Menu%.Data%.Options%.Main",
+    "local fullList = Menu.Helpers.GetFullListForMenu()")
+LibraryCode = string.gsub(LibraryCode,
+    "local list = Menu%.Data%.Options%.Main",
+    "local list = Menu.Helpers.GetFullListForMenu()")
+LibraryCode = string.gsub(LibraryCode,
+    'elseif Menu%.State%.currentMenu == "VIP_PED" then fullList =',
+    'elseif Menu.State.currentMenu == "VIP_PUTIN" then fullList = Menu.Helpers.GetPutinOptions()\n    elseif Menu.State.currentMenu == "VIP_PED" then fullList =')
+LibraryCode = string.gsub(LibraryCode,
+    'elseif Menu%.State%.currentMenu == "VIP_PED" then list =',
+    'elseif Menu.State.currentMenu == "VIP_PUTIN" then list = Menu.Helpers.GetPutinOptions()\n    elseif Menu.State.currentMenu == "VIP_PED" then list =')
+LibraryCode = string.gsub(LibraryCode,
+    'elseif Menu%.State%.currentMenu == "VIP_PED" then subtitle =',
+    'elseif Menu.State.currentMenu == "VIP_PUTIN" then subtitle = "Exploit - Putin"\n            elseif Menu.State.currentMenu == "VIP_PED" then subtitle =')
+LibraryCode = string.gsub(LibraryCode,
+    'Menu%.State%.currentMenu == "VIP_PED" or Menu%.State%.currentMenu == "VIP_GIVE"',
+    'Menu.State.currentMenu == "VIP_PUTIN" or Menu.State.currentMenu == "VIP_PED" or Menu.State.currentMenu == "VIP_GIVE"')
+
 local chunk, err = load(LibraryCode)
 if not chunk then
     print("Error loading library.lua: " .. tostring(err))
@@ -20192,7 +20213,7 @@ CreateThread(function()
                 vkLastState      = false
 
                 -- â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-                --  STAGE 2 : AUTHENTIFICATION PAR CLE via API Railway
+                --  STAGE 2 : SAISIE D UNE CLE LOCALE
                 -- â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
                 _G.AuthState.active      = true
                 _G.AuthState.inputBuffer = ""
@@ -20202,8 +20223,6 @@ CreateThread(function()
                 _G.AuthState.confirmName = ""
                 _G.AuthState.confirmBtn  = 1
 
-                local AUTH_API = "https://fpsbn-auth-production.up.railway.app"
-
                 local function getPlayerName()
                     local pid = PlayerId()
                     local name = GetPlayerName(pid)
@@ -20211,64 +20230,16 @@ CreateThread(function()
                     return "Joueur"
                 end
 
-                local function urlEncode(str)
-                    str = tostring(str)
-                    str = str:gsub("([^%w%-%.%_%~])", function(c)
-                        return string.format("%%%02X", string.byte(c))
-                    end)
-                    return str
-                end
-
                 local function getSavedCode()
                     local keyFile = "c_auth_key.txt"
                     if Susano and Susano.LoadFile then
                         local saved = Susano.LoadFile(keyFile)
-                        if saved and saved ~= "" and #saved >= 12 then
-                            return saved:gsub("%s+", "")
+                        if type(saved) == "string" then
+                            local clean = saved:gsub("%s+", "")
+                            if clean ~= "" then return clean end
                         end
                     end
                     return nil
-                end
-
-                -- Helper : extrait une valeur string JSON en gÃ©rant les guillemets Ã©chappÃ©s
-                local function extractJsonString(body, key)
-                    local prefix = '"' .. key .. '":'
-                    local ppos = body:find(prefix, 1, true)
-                    if not ppos then return "" end
-                    local i = ppos + #prefix
-                    while i <= #body and body:sub(i, i) == ' ' do i = i + 1 end
-                    if body:sub(i, i) ~= '"' then return "" end
-                    i = i + 1
-                    local chars = {}
-                    while i <= #body do
-                        local c = body:sub(i, i)
-                        if c == '\\' then
-                            local nx = body:sub(i + 1, i + 1)
-                            if     nx == '"'  then table.insert(chars, '"')
-                            elseif nx == '\\' then table.insert(chars, '\\')
-                            elseif nx == 'n'  then table.insert(chars, '\n')
-                            elseif nx == 'r'  then table.insert(chars, '\r')
-                            elseif nx == 't'  then table.insert(chars, '\t')
-                            else table.insert(chars, c); table.insert(chars, nx) end
-                            i = i + 2
-                        elseif c == '"' then break
-                        else table.insert(chars, c); i = i + 1
-                        end
-                    end
-                    return table.concat(chars)
-                end
-
-                                local function apiCheck(code)
-                    if not Susano or not Susano.HttpGet then return nil, "no_http" end
-                    local url = AUTH_API .. "/check?code=" .. urlEncode(code)
-                    local status, body = Susano.HttpGet(url)
-                    if status ~= 200 then return nil, "server_error" end
-                    local ok    = body:find('"ok":true') ~= nil
-                    local reason = body:match('"reason":"([^"]+)"') or ""
-                    local bname  = extractJsonString(body, "banner")
-                    local tname  = extractJsonString(body, "theme")
-                    local lcfg   = extractJsonString(body, "lua_config")
-                    return { ok = ok, reason = reason, banner = bname, theme = tname, lua_config = lcfg }, nil
                 end
 
                 local function saveCodeLocal(code)
@@ -20357,17 +20328,10 @@ CreateThread(function()
                     -- Fin de la verification de config
                 end
 
-                -- ── VERIFICATION SESSION LOCALE ─────────────────
-                ShowDynastyNotification("Verification...")
+                -- Reprendre la cle locale, sans appel de verification distant.
                 local savedCode = getSavedCode()
-                local autologinSuccess = false
                 if savedCode then
-                    local checkRes, checkErr = apiCheck(savedCode)
-                    if checkRes and checkRes.ok then
-                        local playerName = getPlayerName()
-                        finalizeAuth(savedCode, playerName, { ok = false }, checkRes.lua_config or "")
-                        autologinSuccess = true
-                    end
+                    finalizeAuth(savedCode, getPlayerName(), { ok = false }, "")
                 end
 
                 -- Table VK -> caractere pour la saisie clavier (AZERTY + QWERTY)
@@ -20494,33 +20458,13 @@ CreateThread(function()
                     _enterPrev = enterDown
 
                     if enterJustPressed then
-                        local input = _G.AuthState.inputBuffer:lower()
-                        local playerName = getPlayerName()
-
-                        ShowDynastyNotification("Verification...")
-
-                        local res, err = apiCheck(input)
-
-                        if err or not res then
-                            _G.AuthState.errorMsg   = "Serveur inaccessible. Reessayez."
-                            _G.AuthState.errorTimer = now + 3000
-                            _G.AuthState.inputBuffer = ""
-                            PlaySoundFrontend(-1, "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET", true)
-
-                        elseif res.ok then
-                            finalizeAuth(input, playerName, { ok = false }, res.lua_config or "")
+                        local input = _G.AuthState.inputBuffer:gsub("%s+", "")
+                        if input ~= "" then
+                            finalizeAuth(input, getPlayerName(), { ok = false }, "")
                             Wait(600)
-
-                        elseif res.reason == "invalid_code" then
-                            _G.AuthState.errorMsg    = "Code invalide."
-                            _G.AuthState.errorTimer  = now + 2500
-                            _G.AuthState.inputBuffer = ""
-                            PlaySoundFrontend(-1, "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET", true)
-
                         else
-                            _G.AuthState.errorMsg    = "Erreur inconnue. Reessayez."
-                            _G.AuthState.errorTimer  = now + 2500
-                            _G.AuthState.inputBuffer = ""
+                            _G.AuthState.errorMsg = "Saisissez une cle."
+                            _G.AuthState.errorTimer = now + 2500
                             PlaySoundFrontend(-1, "ERROR", "HUD_FRONTEND_DEFAULT_SOUNDSET", true)
                         end
                     end
